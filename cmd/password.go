@@ -13,7 +13,7 @@ import (
 // passwordEnvVar is the environment variable a password may be handed over in when no
 // terminal is in front of the tool. It is named here because a refused prompt has to name
 // the way out inside its own error message.
-const passwordEnvVar = "AUTHPF_API_PASSWORD"
+const passwordEnvVar = VIPER_ENV_PASSWORD
 
 // promptSecret reads a password from the terminal with the echo turned off. It asks once.
 //

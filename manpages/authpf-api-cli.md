@@ -159,7 +159,12 @@ Configuration management
 #### config show
 Display the current server configuration.
 
+### environment
+Print the environment variables the tool reads, together with the order the sources are consulted in. It is listed under _Additional help topics_ and not under _Available Commands_ because it runs nothing. **authpf-api-cli environment**, **authpf-api-cli env** and **authpf-api-cli help environment** all reach it, and every flag that has a variable of its own names that variable on its own **--help** screen.
+
 ## ENVIRONMENT
+
+A parameter is taken from the flag on the command line, then from the environment, then from the configuration file, then from the credentials file of the last login. **authpf-api-cli environment** prints this list without the prose.
 
 **AUTHPF_API_SERVER**
 : URL of the authpf-api server. Overrides the configured server value.
@@ -180,10 +185,10 @@ Display the current server configuration.
 : Skip TLS certificate verification if set to `true`.
 
 **AUTHPF_API_AUTHPF_USERNAME**
-: Default authpf username for operations.
+: Default authpf username for operations. The **-u** flag of **authpf activate**, **authpf deactivate** and **authpf status** overrides it; without either, the anchor owner is the authenticated user.
 
 **AUTHPF_API_AUTHPF_TIMEOUT**
-: Default timeout for authpf rule activation.
+: Default timeout for authpf rule activation. The **-t** flag of **authpf activate** overrides it.
 
 **AUTHPF_CLI_PLAIN**
 : Print status lines without the ✅, ❌ and ⚠ symbols. The tool chooses that form by itself when the locale names a codeset older than Unicode (`LANG=C`, `en_US.ISO-8859-1`) or when a Windows console runs on a code page other than 65001, and it keeps the symbols when no locale is set at all. Set this for the case no detection can see: a terminal that decodes UTF-8 correctly but has no glyphs for those symbols, so an empty box stands where the checkmark was. Any value other than an empty string, `0` and `false` turns it on.

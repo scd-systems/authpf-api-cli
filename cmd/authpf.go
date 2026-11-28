@@ -73,11 +73,8 @@ var authpfActivateCmd = &cobra.Command{
 			fmt.Println(mark("✅ ") + "Logged in from stored credentials")
 		}
 
-		// Get optional parameters
-		authpfUsername, _ := cmd.Flags().GetString("username")
-		viper.Set(VIPER_PARAM_AUTHPF_USERNAME, authpfUsername)
-		timeout, _ := cmd.Flags().GetString("timeout")
-		viper.Set(VIPER_PARAM_AUTHPF_TIMEOUT, timeout)
+		copyFlagToViper(cmd, "username", VIPER_PARAM_AUTHPF_USERNAME)
+		copyFlagToViper(cmd, "timeout", VIPER_PARAM_AUTHPF_TIMEOUT)
 
 		if viper.GetString(VIPER_PARAM_AUTHPF_USERNAME) == "" {
 			viper.Set(VIPER_PARAM_AUTHPF_USERNAME, viper.GetString(VIPER_PARAM_USERNAME))
@@ -104,9 +101,7 @@ var authpfDeactivateCmd = &cobra.Command{
 			return fmt.Errorf("not authenticated. Please login first")
 		}
 
-		// Get optional parameters
-		authpfUsername, _ := cmd.Flags().GetString("username")
-		viper.Set(VIPER_PARAM_AUTHPF_USERNAME, authpfUsername)
+		copyFlagToViper(cmd, "username", VIPER_PARAM_AUTHPF_USERNAME)
 		all, _ := cmd.Flags().GetBool("all")
 
 		// Call deactivate endpoint
@@ -139,9 +134,7 @@ var authpfStatusCmd = &cobra.Command{
 			return errors.New("token rejected by server, please run auth login")
 		}
 
-		// Get optional parameters
-		authpfUsername, _ := cmd.Flags().GetString("username")
-		viper.Set(VIPER_PARAM_AUTHPF_USERNAME, authpfUsername)
+		copyFlagToViper(cmd, "username", VIPER_PARAM_AUTHPF_USERNAME)
 		all, _ := cmd.Flags().GetBool("all")
 
 		// Use provided username or fall back to authenticated user
@@ -235,17 +228,31 @@ var authpfStatusCmd = &cobra.Command{
 	},
 }
 
+// copyFlagToViper stores a flag's value as a viper override, and only when the flag was given.
+// An absent flag has an empty value, viper lets an override outrank the environment and the CLI
+// config, and that combination is how a parameter stops working: leaving -u or -t out used to
+// write an empty override and so silence AUTHPF_API_AUTHPF_USERNAME and
+// AUTHPF_API_AUTHPF_TIMEOUT altogether.
+func copyFlagToViper(cmd *cobra.Command, flagName, viperKey string) {
+	if !cmd.Flags().Changed(flagName) {
+		return
+	}
+
+	value, _ := cmd.Flags().GetString(flagName)
+	viper.Set(viperKey, value)
+}
+
 func init() {
 	// Activate command
-	authpfActivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)")
-	authpfActivateCmd.Flags().StringP("timeout", "t", "", "Timeout duration (e.g., 1h, 30m)")
+	authpfActivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)\n(env: "+VIPER_ENV_AUTHPF_USERNAME+")")
+	authpfActivateCmd.Flags().StringP("timeout", "t", "", "Timeout duration (e.g., 1h, 30m)\n(env: "+VIPER_ENV_AUTHPF_TIMEOUT+")")
 
 	// Deactivate command
-	authpfDeactivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)")
+	authpfDeactivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)\n(env: "+VIPER_ENV_AUTHPF_USERNAME+")")
 	authpfDeactivateCmd.Flags().BoolP("all", "a", false, "Deactivate all anchors")
 
 	// Status command
-	authpfStatusCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)")
+	authpfStatusCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)\n(env: "+VIPER_ENV_AUTHPF_USERNAME+")")
 	authpfStatusCmd.Flags().BoolP("all", "a", false, "Get status for all anchors")
 
 	authpfCmd.AddCommand(authpfActivateCmd)

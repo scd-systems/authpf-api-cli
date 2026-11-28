@@ -194,11 +194,11 @@ var authTokenCmd = &cobra.Command{
 }
 
 func init() {
-	authLoginCmd.Flags().StringP("server", "s", "", "Server URL")
-	authLoginCmd.Flags().StringP("username", "u", "", "Username")
+	authLoginCmd.Flags().StringP("server", "s", "", "Server URL (env: "+VIPER_ENV_SERVER+")")
+	authLoginCmd.Flags().StringP("username", "u", "", "Username (env: "+VIPER_ENV_USERNAME+")")
 	authLoginCmd.Flags().BoolP("password", "p", false, "Prompt for the password, hidden")
-	authLoginCmd.Flags().StringP("cacert", "c", "", "Path to CA certificate file for HTTPS verification")
-	authLoginCmd.Flags().BoolP("insecure", "i", false, "Skip HTTPS certificate verification (insecure, use with caution)")
+	authLoginCmd.Flags().StringP("cacert", "c", "", "Path to CA certificate file for HTTPS verification\n(env: "+VIPER_ENV_CACERT+")")
+	authLoginCmd.Flags().BoolP("insecure", "i", false, "Skip HTTPS certificate verification (insecure)\n(env: "+VIPER_ENV_INSECURE+")")
 
 	if err := viper.BindPFlag(VIPER_PARAM_SERVER, authLoginCmd.Flags().Lookup("server")); err != nil {
 		log.Fatal(err.Error())

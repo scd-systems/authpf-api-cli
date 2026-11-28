@@ -186,7 +186,11 @@ Configuration management
 .SS config show
 Display the current server configuration.
 
+.SS environment
+Print the environment variables the tool reads, together with the order the sources are consulted in. It is listed under \fIAdditional help topics\fP and not under \fIAvailable Commands\fP because it runs nothing. \fBauthpf-api-cli environment\fP, \fBauthpf-api-cli env\fP and \fBauthpf-api-cli help environment\fP all reach it, and every flag that has a variable of its own names that variable on its own \fB--help\fP screen.
+
 .SH ENVIRONMENT
+A parameter is taken from the flag on the command line, then from the environment, then from the configuration file, then from the credentials file of the last login. \fBauthpf-api-cli environment\fP prints this list without the prose.
 .TP
 \fBAUTHPF_API_SERVER\fP
 URL of the authpf-api server. Overrides the configured server value.
@@ -213,11 +217,11 @@ Skip TLS certificate verification if set to \fBtrue\fR\&.
 
 .TP
 \fBAUTHPF_API_AUTHPF_USERNAME\fP
-Default authpf username for operations.
+Default authpf username for operations. The \fB-u\fP flag of \fBauthpf activate\fP, \fBauthpf deactivate\fP and \fBauthpf status\fP overrides it; without either, the anchor owner is the authenticated user.
 
 .TP
 \fBAUTHPF_API_AUTHPF_TIMEOUT\fP
-Default timeout for authpf rule activation.
+Default timeout for authpf rule activation. The \fB-t\fP flag of \fBauthpf activate\fP overrides it.
 
 .TP
 \fBAUTHPF_CLI_PLAIN\fP

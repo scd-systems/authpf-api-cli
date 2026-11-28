@@ -10,9 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Added
 - Simplify authpf activation in case of no/out-dated token but credentials exists.
 So `authpf activate` logs in from the credentials file when the config file holds no token, then continues with the activation. No additional 
+- `authpf-api-cli environment` prints the environment variables the tool reads and the order the sources are consulted in. `env` and `help environment` reach the same screen, which `--help` lists under the additional help topics.
+- A flag whose value may also come from the environment now names that variable on its own `--help` screen: `-s`, `-u`, `-c` and `-i` of `auth login`, `-u` and `-t` of the `authpf` commands.
 
 ## Fixed
 - The bearer token in `config.yaml` and `credentials.yaml` is no longer readable by group and by others. That file gets (0600) permissions now.
+- An environment variable is no longer silenced by a flag that was left out. `authpf activate`, `authpf deactivate` and `authpf status` stored the empty value of an absent `-u` or `-t` as an override, and an override outranks the environment and the configuration file, which left `AUTHPF_API_AUTHPF_USERNAME` and `AUTHPF_API_AUTHPF_TIMEOUT` without any effect.
 - Text from the authpf-api server can no longer reach the terminal as control sequences. Every character a terminal would act on instead of print is shown as `␣`, so an endpoint the user does not trust cannot change the window title, clear the screen, write the clipboard, or fabricate lines that look like this tool's own output. 
 - A server-mode `user` command no longer follows a link given to `-c/--config-path`. That path is now used only when it is a regular file.
 - `authpf status --all` no longer crashes when the authpf-api server reports an anchor as `null`. Such an anchor is listed without a status and is not counted as active. Without `--all` a `null` entry is skipped instead of ending the search for a live anchor
@@ -28,6 +31,7 @@ So `authpf activate` logs in from the credentials file when the config file hold
 
 ## Changed
 - `auth login -p` asks for the password instead of taking it as a value. Password now reads once, with the terminal echo turned off. 
+- The `-i` flag of `auth login` is described in fewer words, so that its flag screen stays inside a terminal 80 columns across.
 - A failing command is reported once, by the tool itself instead of twice with a usage dump.
 - Token validity is decided by the server alone. Expiry in `auth login` and `auth status` is calculated on the server clock (HTTP `Date` header), anchor expiry in `authpf status` on `server_time`
 - `auth login` now shows the token validity and its remaining lifetime
