@@ -308,4 +308,65 @@ version_took=$(( $(date +%s) - version_start ))
 [ "$version_took" -le 5 ] || fail "the version probe waited ${version_took}s"
 done_case
 
+# The environment is a parameter source like the configuration file, so it has to be as
+# findable: every flag screen names the variable that value may also come from, and one topic
+# lists them all. Text only, so the server is not asked for anything here.
+run "--help points at the environment topic" 0 "" "" --help
+check_has "Additional help topics"
+check_has "authpf-api-cli environment"
+check_no_panic
+done_case
+
+run "the environment topic lists the variables" 0 "" "" environment
+check_has "the flag on the command line"
+check_has "AUTHPF_API_SERVER"
+check_has "AUTHPF_API_PASSWORD"
+check_has "AUTHPF_API_AUTHPF_USERNAME"
+check_has "AUTHPF_CLI_PLAIN"
+check_has "LC_CTYPE"
+check_clean
+check_no_panic
+done_case
+
+run "help environment reaches the same screen" 0 "" "" help environment
+check_has "AUTHPF_API_TOKEN"
+check_no_panic
+done_case
+
+run "a flag screen names its variable" 0 "" "" authpf activate --help
+check_has "(env: AUTHPF_API_AUTHPF_USERNAME)"
+check_has "(env: AUTHPF_API_AUTHPF_TIMEOUT)"
+check_no_panic
+done_case
+
+# A parameter from the environment has to survive a flag nobody gave. viper.Set of the empty
+# value of an absent flag stores an override, and an override outranks the environment, which
+# used to leave AUTHPF_API_AUTHPF_USERNAME unread. run() builds the child's environment of its
+# own, so both cases call the binary directly. The server on /allow names the anchor owner back.
+config_anchor=$tmp/config-anchor.yaml
+printf 'api:\n  server: %s/allow\n  username: alice\n  authpf:\n    username: fromconfig\n' \
+  "$server" >"$config_anchor"
+
+out=$($TIMEOUT env -i HOME="$home" AUTHPF_API_TOKEN=validtoken0123456789 \
+  AUTHPF_API_AUTHPF_USERNAME=fromenvironment "$bin" --config "$config_anchor" \
+  authpf status </dev/null 2>&1) && got=0 || got=$?
+fails_here=0
+printf '  %-56s exit %s' "an absent flag keeps the environment" "$got"
+[ "$got" = 0 ] || fail "wanted exit code 0"
+check_has "Username: fromenvironment"
+check_lacks "fromconfig"
+check_no_panic
+done_case
+
+out=$($TIMEOUT env -i HOME="$home" AUTHPF_API_TOKEN=validtoken0123456789 \
+  AUTHPF_API_AUTHPF_USERNAME=fromenvironment "$bin" --config "$config_anchor" \
+  authpf status -u fromflag </dev/null 2>&1) && got=0 || got=$?
+fails_here=0
+printf '  %-56s exit %s' "a flag outranks the environment" "$got"
+[ "$got" = 0 ] || fail "wanted exit code 0"
+check_has "Username: fromflag"
+check_lacks "fromenvironment"
+check_no_panic
+done_case
+
 suite_result

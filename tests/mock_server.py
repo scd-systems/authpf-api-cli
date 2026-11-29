@@ -5,7 +5,8 @@ The answers are as hostile as the vuln-0003 report was: escape sequences in an a
 and in an error body, an anchor entry that is null, an oversized response that is never
 finished under any path beginning with /huge, and an answer that is late under /slow.
 Nothing else, so the server needs no scenario switching: the test picks its branch by the
-command and the config it uses.
+command and the config it uses. The one answer that is not a fixed document is an anchor
+request on /allow, which names back the owner the client asked about.
 
 Usage: mock_server.py PORT   (prints the listening port, 0 picks a free one)
 """
@@ -15,6 +16,7 @@ import ssl
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 OK_INFO = {"api_version": "1.2", "server_version": "1.0"}
 
@@ -72,6 +74,13 @@ class Handler(BaseHTTPRequestHandler):
             return  # the client hung up, which is exactly what the test wants to see
         time.sleep(30)  # the body never ends: a client that waits for one waits here
 
+    def _asked_for(self):
+        # The anchor owner out of the query string. Only the obliging flavour hands it back,
+        # so a test of where a parameter came from has something to look at.
+        query = parse_qs(urlparse(self.path).query)
+
+        return (query.get("authpf_username") or ["nobody"])[0]
+
     def do_GET(self):
         flavour, route = self._split()
         if flavour == "/huge":
@@ -88,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/login":
             return self._send(200, '{"ok": true}')
         if route.startswith("/api/v1/authpf"):
+            if flavour == "/allow":
+                # One anchor, named after whoever the client asked about.
+                name = self._asked_for()
+                anchor = {"username": name, "user_ip": "10.0.0.7", "user_id": 2, "timeout": "8h"}
+                return self._send(200, json.dumps({"anchors": {name: anchor}}))
             return self._send(200, ANCHORS)
         self._send(404, '{"error": "not found"}')
 
