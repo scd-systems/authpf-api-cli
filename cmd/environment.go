@@ -39,12 +39,7 @@ terminal and tokens go only to the server that issued them. Four further
 variables are read straight off the environment, with no configuration key
 of the same name behind them: LC_ALL, LC_CTYPE and LANG decide whether the
 output leads with symbols or with plain words, and HOME names the
-directory the CLI config lives in.
-
-An environment variable is readable by your own user and by root, which a
-value on the command line is not. A secret given inline still lands in the
-shell history of whoever typed it, so where that matters, type the
-password with -p of auth login instead.`
+directory the CLI config lives in.`
 
 // environmentVars is the whole surface, in the order the tool uses it: the credentials first,
 // then the transport, then the anchor parameters, then the look of the output.
@@ -56,16 +51,13 @@ var environmentVars = []envParameter{
 	{VIPER_ENV_PASSWORD, `Credential to authenticate with, the api.password key. The server
       compares a hash, so this holds the SHA-256 hex digest of the password
       and not the password itself: printf %s "$pw" | sha256sum. Typing it
-      with -p of auth login takes the clear text and hashes it itself;
-      config.yaml and credentials.yaml do too.`},
+      with -p of auth login takes the clear text and hashes it itself.`},
 	{VIPER_ENV_TOKEN, `JWT to present, the api.token key, overriding the token the last login
       stored. This is how a job that was handed a token elsewhere uses it
       without logging in.`},
 	{VIPER_ENV_CACERT, `Certificate authority that signs the server certificate, the
       api.cacert key and the -c flag of auth login.`},
-	{VIPER_ENV_INSECURE, `true turns off verification of the server certificate, the
-      api.insecure key and the -i flag of auth login. The connection then
-      proves nothing about who answers.`},
+	{VIPER_ENV_INSECURE, `true turns off verification of the server certificate.`},
 	{VIPER_ENV_AUTHPF_USERNAME, `Whose anchor authpf activate, deactivate and status act on, the
       api.authpf.username key and the -u flag of those commands. Without it
       the anchor owner is the authenticated user.`},
