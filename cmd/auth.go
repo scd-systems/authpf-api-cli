@@ -24,24 +24,44 @@ var authCmd = &cobra.Command{
 	Long:  "Login, logout, and manage authentication tokens",
 }
 
+// loginRefusesArguments is the Args check of auth login. cobra.NoArgs would quote the
+// offending argument inside its error, and on this command that argument is typically the
+// password someone just tried not to hide, so the leftover is refused without naming it.
+func loginRefusesArguments(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("%s takes no arguments: give -p to be asked for the password", cmd.CommandPath())
+	}
+	return nil
+}
+
 var authLoginCmd = &cobra.Command{
-	Use:           "login",
-	Short:         "Login to server",
-	Long:          "Authenticate against the authpf-api server and obtain a JWT token",
+	Use:   "login",
+	Short: "Login to server",
+	Long: "Authenticate against the authpf-api server and obtain a JWT token.\n\n" +
+		"The password is typed in with -p or taken from " + passwordEnvVar + ", never given as a\n" +
+		"command line value",
+	Args:          loginRefusesArguments,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// hash password if flag used
-		if DetermineValueSource(cmd, "password", "AUTHPF_API_PASSWORD", VIPER_PARAM_PASSWORD) == "FLAG" {
-			pw, _ := cmd.Flags().GetString("password")
-			pwHash, err := createSha256(pw)
+		// -p carries no value on purpose, it only switches the prompt on. A password given
+		// as a value would sit in the argument vector where any local user can read it.
+		if prompt, _ := cmd.Flags().GetBool("password"); prompt {
+			clearText, err := promptSecret(cmd.OutOrStderr(), readTerminalSecret)
+			if err != nil {
+				return err
+			}
+			// The server bcrypt-compares what arrives on the wire, so the wire carries the
+			// SHA-256 of what was typed - the same value a stored credential holds.
+			pwHash, err := createSha256(clearText)
 			if err != nil {
 				return err
 			}
 			viper.Set(VIPER_PARAM_PASSWORD, pwHash)
 		}
 
-		// Try to load credentials from file if not provided via flags or environment variables
+		// Without a typed in password and without a value from the environment or the config
+		// file, the credentials file of the last successful login answers.
 		if viper.GetString(VIPER_PARAM_USERNAME) == "" || viper.GetString(VIPER_PARAM_PASSWORD) == "" {
 			creds, err := loadCredentialsFromFile()
 			if err == nil {
@@ -80,21 +100,22 @@ var authLoginCmd = &cobra.Command{
 		}
 		viper.Set(VIPER_PARAM_AUTHPF_TOKEN, token)
 
-		fmt.Printf("✅ Successfully logged in as %s\n", viper.GetString(VIPER_PARAM_USERNAME))
+		fmt.Printf(mark("✅ ")+"Successfully logged in as %s\n", viper.GetString(VIPER_PARAM_USERNAME))
 
 		// Save token and auth settings to config file automatically
 		if err := saveAuthToken(); err != nil {
 			return fmt.Errorf("failed to save token: %v", err)
 		}
-		fmt.Println("✅ Token saved to config file")
+		fmt.Println(mark("✅ ") + "Token saved to config file")
 
 		// Save credentials to credentials file if provided via flags
 		if viper.GetString(VIPER_PARAM_USERNAME) != "" && viper.GetString(VIPER_PARAM_PASSWORD) != "" {
 			if err := saveCredentialsToFile(viper.GetString(VIPER_PARAM_USERNAME), viper.GetString(VIPER_PARAM_PASSWORD)); err != nil {
-				// Don't fail the login if credentials file save fails
-				fmt.Fprintf(cmd.OutOrStderr(), "⚠️ Warning: failed to save credentials file: %v\n", err)
+				// Don't fail the login if credentials file save fails.
+				// Stderr is the reporting channel itself, so there is nowhere to report a write error.
+				_, _ = fmt.Fprintf(cmd.OutOrStderr(), mark("⚠️ ")+"Warning: failed to save credentials file: %v\n", err)
 			} else {
-				fmt.Println("✅ Credentials saved to credentials file")
+				fmt.Println(mark("✅ ") + "Credentials saved to credentials file")
 			}
 		}
 
@@ -118,7 +139,7 @@ var authLogoutCmd = &cobra.Command{
 			return fmt.Errorf("failed to logout: %w", err)
 		}
 
-		fmt.Println("✅ Successfully logged out")
+		fmt.Println(mark("✅ ") + "Successfully logged out")
 		return nil
 	},
 }
@@ -161,17 +182,23 @@ var authTokenCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("Current Token: %s....\n", token[:10])
+		// shortcut: a server may hand out a token shorter than the 10 characters shown,
+		// and JWTs are ASCII, so a byte cut here can only ever land on a placeholder.
+		shown := token
+		if len(shown) > 10 {
+			shown = shown[:10]
+		}
+		fmt.Printf("Current Token: %s....\n", sanitizeDisplay(shown))
 		return nil
 	},
 }
 
 func init() {
-	authLoginCmd.Flags().StringP("server", "s", "", "Server URL")
-	authLoginCmd.Flags().StringP("username", "u", "", "Username")
-	authLoginCmd.Flags().StringP("password", "p", "", "Password")
-	authLoginCmd.Flags().StringP("cacert", "c", "", "Path to CA certificate file for HTTPS verification")
-	authLoginCmd.Flags().BoolP("insecure", "i", false, "Skip HTTPS certificate verification (insecure, use with caution)")
+	authLoginCmd.Flags().StringP("server", "s", "", "Server URL (env: "+VIPER_ENV_SERVER+")")
+	authLoginCmd.Flags().StringP("username", "u", "", "Username (env: "+VIPER_ENV_USERNAME+")")
+	authLoginCmd.Flags().BoolP("password", "p", false, "Prompt for the password, hidden")
+	authLoginCmd.Flags().StringP("cacert", "c", "", "Path to CA certificate file for HTTPS verification\n(env: "+VIPER_ENV_CACERT+")")
+	authLoginCmd.Flags().BoolP("insecure", "i", false, "Skip HTTPS certificate verification (insecure)\n(env: "+VIPER_ENV_INSECURE+")")
 
 	if err := viper.BindPFlag(VIPER_PARAM_SERVER, authLoginCmd.Flags().Lookup("server")); err != nil {
 		log.Fatal(err.Error())
@@ -179,9 +206,9 @@ func init() {
 	if err := viper.BindPFlag(VIPER_PARAM_USERNAME, authLoginCmd.Flags().Lookup("username")); err != nil {
 		log.Fatal(err.Error())
 	}
-	if err := viper.BindPFlag(VIPER_PARAM_PASSWORD, authLoginCmd.Flags().Lookup("password")); err != nil {
-		log.Fatal(err.Error())
-	}
+	// The password is deliberately not bound to viper: a bound flag answers viper.GetString
+	// with its own value, so a bool -p would have offered the password "true" to the login,
+	// and validatePassword passes that string on both of its checks.
 	if err := viper.BindPFlag(VIPER_PARAM_CACERT, authLoginCmd.Flags().Lookup("cacert")); err != nil {
 		log.Fatal(err.Error())
 	}
@@ -290,6 +317,22 @@ func performLogin() (string, time.Time, error) {
 	return token, serverTime, nil
 }
 
+// secretFileMode is the only mode a file that holds a bearer token or a password may have.
+const secretFileMode os.FileMode = 0600
+
+// enforceSecretFileMode narrows an already written secret file back to its owner.
+// The modes passed to os.WriteFile and viper's WriteConfigAs only apply when the file is
+// created, so a config.yaml or credentials.yaml that already exists - from an older release,
+// a home restore or a hand-made file - keeps its group- or world-readable mode through every
+// later login, and the token in it can be read and replayed by any local user.
+func enforceSecretFileMode(path string) error {
+	if err := os.Chmod(path, secretFileMode); err != nil {
+		return fmt.Errorf("failed to set permissions on %s: %w", path, err)
+	}
+
+	return nil
+}
+
 // saveAuthToken saves the authentication token and auth settings to the config file
 func saveAuthToken() error {
 	home, err := os.UserHomeDir()
@@ -314,12 +357,17 @@ func saveAuthToken() error {
 	}
 
 	save := viper.New()
+	save.SetConfigPermissions(secretFileMode)
 	save.Set("api.server", viper.GetString(VIPER_PARAM_SERVER))
 	save.Set("api.token", viper.GetString(VIPER_PARAM_AUTHPF_TOKEN))
 	save.Set("api.cacert", viper.GetString(VIPER_PARAM_CACERT))
 	save.Set("api.insecure", viper.GetBool(VIPER_PARAM_INSECURE))
 
 	if err := save.WriteConfigAs(configFile); err != nil {
+		return err
+	}
+
+	if err := enforceSecretFileMode(configFile); err != nil {
 		return err
 	}
 
@@ -336,7 +384,15 @@ func clearAuthToken() error {
 	configDir := filepath.Join(home, CONFIG_DIR)
 	configFile := filepath.Join(configDir, CONFIG_FILE)
 
-	if err := viper.New().WriteConfigAs(configFile); err != nil {
+	// The cleared file holds no secret, but the next login writes its token into the same file,
+	// so keep that file owner-only here too.
+	save := viper.New()
+	save.SetConfigPermissions(secretFileMode)
+	if err := save.WriteConfigAs(configFile); err != nil {
+		return err
+	}
+
+	if err := enforceSecretFileMode(configFile); err != nil {
 		return err
 	}
 
@@ -446,8 +502,12 @@ func saveCredentialsToFile(username, password string) error {
 	}
 
 	// Write file with 0600 permissions
-	if err := os.WriteFile(credentialsFile, data, 0600); err != nil {
+	if err := os.WriteFile(credentialsFile, data, secretFileMode); err != nil {
 		return fmt.Errorf("failed to write credentials file: %w", err)
+	}
+
+	if err := enforceSecretFileMode(credentialsFile); err != nil {
+		return err
 	}
 
 	return nil
@@ -478,7 +538,7 @@ func (v tokenValidation) remaining() time.Duration {
 // accepted it. A client clock that disagrees with the server is reported as a warning and
 // never changes the verdict.
 func (v tokenValidation) printValid() {
-	fmt.Println("Token Validation: ✅ Valid")
+	fmt.Println("Token Validation: " + mark("✅ ") + "Valid")
 	fmt.Fprint(os.Stderr, clockSkewWarning(v.serverTime))
 
 	if v.expiresAt.IsZero() {
@@ -512,14 +572,14 @@ func clockSkewWarning(serverTime time.Time) string {
 		if -skew <= maxClockSkew {
 			return ""
 		}
-		return fmt.Sprintf("⚠️  Time difference: client clock is %s BEHIND server clock (client %s, server %s), check NTP\n",
+		return fmt.Sprintf(mark("⚠️  ")+"Time difference: client clock is %s BEHIND server clock (client %s, server %s), check NTP\n",
 			formatDuration(-skew), clientTime.Format(time.RFC3339), serverTime.Format(time.RFC3339))
 	}
 	if skew <= maxClockSkew {
 		return ""
 	}
 
-	return fmt.Sprintf("⚠️  Time difference: client clock is %s AHEAD of server clock (client %s, server %s), check NTP\n",
+	return fmt.Sprintf(mark("⚠️  ")+"Time difference: client clock is %s AHEAD of server clock (client %s, server %s), check NTP\n",
 		formatDuration(skew), clientTime.Format(time.RFC3339), serverTime.Format(time.RFC3339))
 }
 

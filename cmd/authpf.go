@@ -28,6 +28,26 @@ type AuthPFAnchorsResponse struct {
 	ServerTime time.Time                `json:"server_time"`
 }
 
+// sanitize strips terminal control characters from everything in this response that the
+// server chose, the anchor fields and the anchor keys alike. This runs at the boundary
+// where server data becomes program data, so no renderer has to remember it; a new string
+// field on AuthPFStatus has to be added here.
+func (r *AuthPFAnchorsResponse) sanitize() {
+	if r.Anchors == nil {
+		return
+	}
+	anchors := make(map[string]*AuthPFStatus, len(r.Anchors))
+	for key, status := range r.Anchors {
+		if status != nil {
+			status.Username = sanitizeDisplay(status.Username)
+			status.UserIP = sanitizeDisplay(status.UserIP)
+			status.Timeout = sanitizeDisplay(status.Timeout)
+		}
+		anchors[sanitizeDisplay(key)] = status
+	}
+	r.Anchors = anchors
+}
+
 var authpfCmd = &cobra.Command{
 	Use:   "authpf",
 	Short: "Manage authpf anchors [client only]",
@@ -50,14 +70,11 @@ var authpfActivateCmd = &cobra.Command{
 			if err := loginWithStoredCredentials(); err != nil {
 				return fmt.Errorf("no token stored and automatic login failed: %w", err)
 			}
-			fmt.Println("✅ Logged in from stored credentials")
+			fmt.Println(mark("✅ ") + "Logged in from stored credentials")
 		}
 
-		// Get optional parameters
-		authpfUsername, _ := cmd.Flags().GetString("username")
-		viper.Set(VIPER_PARAM_AUTHPF_USERNAME, authpfUsername)
-		timeout, _ := cmd.Flags().GetString("timeout")
-		viper.Set(VIPER_PARAM_AUTHPF_TIMEOUT, timeout)
+		copyFlagToViper(cmd, "username", VIPER_PARAM_AUTHPF_USERNAME)
+		copyFlagToViper(cmd, "timeout", VIPER_PARAM_AUTHPF_TIMEOUT)
 
 		if viper.GetString(VIPER_PARAM_AUTHPF_USERNAME) == "" {
 			viper.Set(VIPER_PARAM_AUTHPF_USERNAME, viper.GetString(VIPER_PARAM_USERNAME))
@@ -68,7 +85,7 @@ var authpfActivateCmd = &cobra.Command{
 			return fmt.Errorf("%v", err)
 		}
 
-		fmt.Println("✅ AuthPF anchor activated successfully")
+		fmt.Println(mark("✅ ") + "AuthPF anchor activated successfully")
 		return nil
 	},
 }
@@ -84,9 +101,7 @@ var authpfDeactivateCmd = &cobra.Command{
 			return fmt.Errorf("not authenticated. Please login first")
 		}
 
-		// Get optional parameters
-		authpfUsername, _ := cmd.Flags().GetString("username")
-		viper.Set(VIPER_PARAM_AUTHPF_USERNAME, authpfUsername)
+		copyFlagToViper(cmd, "username", VIPER_PARAM_AUTHPF_USERNAME)
 		all, _ := cmd.Flags().GetBool("all")
 
 		// Call deactivate endpoint
@@ -94,7 +109,7 @@ var authpfDeactivateCmd = &cobra.Command{
 			return fmt.Errorf("%v", err)
 		}
 
-		fmt.Println("✅ AuthPF anchor deactivated successfully")
+		fmt.Println(mark("✅ ") + "AuthPF anchor deactivated successfully")
 		return nil
 	},
 }
@@ -119,9 +134,7 @@ var authpfStatusCmd = &cobra.Command{
 			return errors.New("token rejected by server, please run auth login")
 		}
 
-		// Get optional parameters
-		authpfUsername, _ := cmd.Flags().GetString("username")
-		viper.Set(VIPER_PARAM_AUTHPF_USERNAME, authpfUsername)
+		copyFlagToViper(cmd, "username", VIPER_PARAM_AUTHPF_USERNAME)
 		all, _ := cmd.Flags().GetBool("all")
 
 		// Use provided username or fall back to authenticated user
@@ -137,7 +150,7 @@ var authpfStatusCmd = &cobra.Command{
 
 		// Check if status is nil (no active anchor)
 		if statusData == nil {
-			fmt.Println("❌ AuthPF anchor status: inactive")
+			fmt.Println(mark("❌ ") + "AuthPF anchor status: inactive")
 			fmt.Println("  No active anchor found")
 			return nil
 		}
@@ -150,7 +163,7 @@ var authpfStatusCmd = &cobra.Command{
 
 		// Check if anchors map is empty
 		if len(apiResponse.Anchors) == 0 {
-			fmt.Println("❌ AuthPF anchor status: inactive")
+			fmt.Println(mark("❌ ") + "AuthPF anchor status: inactive")
 			fmt.Println("  No active anchor found")
 			return nil
 		}
@@ -168,22 +181,43 @@ var authpfStatusCmd = &cobra.Command{
 
 		// If --all flag is set, display all anchors
 		if all {
-			fmt.Println("✅ AuthPF anchor status: active")
-			fmt.Printf("  Total active anchors: %d\n\n", len(apiResponse.Anchors))
+			// A null entry in the response unmarshals to nil: it is not a working anchor
+			// and must not be counted or dereferenced.
+			active := 0
+			for _, status := range apiResponse.Anchors {
+				if status != nil {
+					active++
+				}
+			}
+			if active == 0 {
+				fmt.Println(mark("❌ ") + "AuthPF anchor status: inactive")
+				fmt.Println("  No active anchor found")
+				return nil
+			}
+
+			fmt.Println(mark("✅ ") + "AuthPF anchor status: active")
+			fmt.Printf("  Total active anchors: %d\n\n", active)
 			for key, status := range apiResponse.Anchors {
 				fmt.Printf("  Anchor: %s\n", key)
+				if status == nil {
+					fmt.Println("    (no status reported for this anchor)")
+					continue
+				}
 				fmt.Println(formatAuthPFStatusDetailed(status, serverTime))
 			}
 		} else {
 			// Get the first (and usually only) anchor for the user
 			var status *AuthPFStatus
 			for _, anchor := range apiResponse.Anchors {
+				if anchor == nil {
+					continue
+				}
 				status = anchor
 				break
 			}
 
 			if status == nil {
-				fmt.Println("❌ AuthPF status: inactive")
+				fmt.Println(mark("❌ ") + "AuthPF status: inactive")
 				fmt.Println("  No active anchors found")
 				return nil
 			}
@@ -194,17 +228,31 @@ var authpfStatusCmd = &cobra.Command{
 	},
 }
 
+// copyFlagToViper stores a flag's value as a viper override, and only when the flag was given.
+// An absent flag has an empty value, viper lets an override outrank the environment and the CLI
+// config, and that combination is how a parameter stops working: leaving -u or -t out used to
+// write an empty override and so silence AUTHPF_API_AUTHPF_USERNAME and
+// AUTHPF_API_AUTHPF_TIMEOUT altogether.
+func copyFlagToViper(cmd *cobra.Command, flagName, viperKey string) {
+	if !cmd.Flags().Changed(flagName) {
+		return
+	}
+
+	value, _ := cmd.Flags().GetString(flagName)
+	viper.Set(viperKey, value)
+}
+
 func init() {
 	// Activate command
-	authpfActivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)")
-	authpfActivateCmd.Flags().StringP("timeout", "t", "", "Timeout duration (e.g., 1h, 30m)")
+	authpfActivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)\n(env: "+VIPER_ENV_AUTHPF_USERNAME+")")
+	authpfActivateCmd.Flags().StringP("timeout", "t", "", "Timeout duration (e.g., 1h, 30m)\n(env: "+VIPER_ENV_AUTHPF_TIMEOUT+")")
 
 	// Deactivate command
-	authpfDeactivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)")
+	authpfDeactivateCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)\n(env: "+VIPER_ENV_AUTHPF_USERNAME+")")
 	authpfDeactivateCmd.Flags().BoolP("all", "a", false, "Deactivate all anchors")
 
 	// Status command
-	authpfStatusCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)")
+	authpfStatusCmd.Flags().StringP("username", "u", "", "Username (optional, defaults to authenticated user)\n(env: "+VIPER_ENV_AUTHPF_USERNAME+")")
 	authpfStatusCmd.Flags().BoolP("all", "a", false, "Get status for all anchors")
 
 	authpfCmd.AddCommand(authpfActivateCmd)
@@ -324,6 +372,7 @@ func getAuthPFAnchorStatus(all bool) (interface{}, error) {
 	if err := json.Unmarshal(responseBody, &apiResponse); err != nil {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
+	apiResponse.sanitize()
 
 	// Return the response with server time for client-side calculations
 	return &apiResponse, nil
@@ -332,7 +381,7 @@ func getAuthPFAnchorStatus(all bool) (interface{}, error) {
 // formatAuthPFStatus formats the status for display
 func formatAuthPFStatus(status *AuthPFStatus, serverTime time.Time) string {
 	// Format the output
-	output := "✅ AuthPF anchor status: active\n"
+	output := mark("✅ ") + "AuthPF anchor status: active\n"
 	output += fmt.Sprintf("  Username: %s\n", status.Username)
 	output += fmt.Sprintf("  UserIP: %s\n", status.UserIP)
 	output += fmt.Sprintf("  UserID: %d\n", status.UserID)
